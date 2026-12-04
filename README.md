@@ -11,7 +11,7 @@
    - `starting`, `stopping`, `modifying` 같이 상태가 바뀌는 중인 태스크는 건너뛰고 실패로 보고합니다.
 4. 결과를 Slack에 한 번에 보냅니다. 실패가 하나라도 있으면 Lambda를 Error로 끝냅니다.
 
-> ⚠️ `reload-target`은 태스크의 TargetTablePrepMode 설정에 따라 타깃 테이블을 DROP 또는 TRUNCATE한 뒤 전체를 다시 적재합니다.
+> ⚠️ `reload-target`은 태스크의 TargetTablePrepMode 설정에 따라 타깃 테이블을 DROP 또는 TRUNCATE한 뒤 전체를 다시 적재합니다.  
 
 ## 파일
 
@@ -79,6 +79,34 @@
   - 예약 표현식: `cron(0 18 * * ? *)`
 
 EventBridge Rule은 **UTC 기준**입니다. UTC 18:00은 한국 시간 다음 날 03:00입니다.
+
+## Slack 알림 메시지 예시
+
+태스크 이름은 예시이며, 실제 Slack 화면과 모양이 조금 다를 수 있습니다.
+
+### 1. 전부 성공
+
+![전부 성공](docs/images/slack-success.png)
+
+### 2. 일부 실패
+
+중지 대기 시간 초과, 전환 중 상태로 건너뜀, 시작 요청 실패가 섞인 경우입니다.
+
+![일부 실패](docs/images/slack-partial-failure.png)
+
+### 3. 테스트 실행 (`{"dry_run": true}`)
+
+![DRY RUN](docs/images/slack-dry-run.png)
+
+### 4. 태그 붙은 태스크가 없을 때
+
+![대상 없음](docs/images/slack-no-target.png)
+
+### 5. 태스크 목록 조회 실패 (권한 오류 등)
+
+![조회 실패](docs/images/slack-list-error.png)
+
+"상태 starting"은 시작 요청 직후의 상태입니다. 이후 `running`이 되는지나 적재 완료 여부는 Lambda가 기다리지 않으니 DMS 콘솔에서 확인하세요.
 
 ## 운영
 
