@@ -1,0 +1,88 @@
+# DMS 태스크 일일 재시작 Lambda
+
+매일 KST 03:00에 태그 `daily-restart=true`가 붙은 DMS 복제 태스크만 재시작(`reload-target`)하고, 결과를 Slack으로 알립니다.
+
+## 동작
+
+1. 모든 DMS 태스크 중 태그 `daily-restart=true`인 태스크를 찾습니다 (값은 대소문자 무시).
+2. `running` 태스크는 중지 요청 후 `stopped`가 될 때까지 기다립니다 (15초 간격 확인).
+3. 각 태스크를 `reload-target`으로 시작합니다.
+   - 한 번도 실행한 적 없는 `ready` 태스크는 `start-replication`으로 시작합니다.
+   - `starting`, `stopping`, `modifying` 같이 상태가 바뀌는 중인 태스크는 건너뛰고 실패로 보고합니다.
+4. 결과를 Slack에 한 번에 보냅니다. 실패가 하나라도 있으면 Lambda를 Error로 끝냅니다.
+
+> ⚠️ `reload-target`은 태스크의 TargetTablePrepMode 설정에 따라 타깃 테이블을 DROP 또는 TRUNCATE한 뒤 전체를 다시 적재합니다.
+
+## 파일
+
+| 파일 | 설명 |
+|---|---|
+| `lambda_function.py` | Lambda 코드 (외부 라이브러리 없음) |
+| `iam_policy.json` | 실행 역할에 추가할 인라인 정책 |
+
+## 콘솔 배포 순서
+
+### 1. Lambda 함수 생성
+- Lambda → 함수 생성 → 새로 작성
+  - 런타임: **Python 3.12**
+  - 실행 역할: 기본 역할 새로 생성 (CloudWatch Logs 권한 포함)
+- **VPC 설정은 하지 않습니다** (DMS API와 Slack을 인터넷으로 호출합니다).
+
+### 2. 코드 붙여넣기
+- 코드 탭 → `lambda_function.py` 내용을 전부 붙여넣고 → **Deploy**
+
+### 3. 실행 역할에 권한 추가
+- 구성 → 권한 → 역할 이름 클릭 → IAM 화면
+- 권한 추가 → 인라인 정책 생성 → JSON → `iam_policy.json` 내용 붙여넣기 → 저장
+
+### 4. 환경변수
+구성 → 환경 변수:
+
+| 키 | 값 | 필수 |
+|---|---|---|
+| `SLACK_WEBHOOK_URL` | `https://hooks.slack.com/services/...` | ✅ |
+| `TAG_KEY` | 기본값 `daily-restart` | |
+| `TAG_VALUE` | 기본값 `true` | |
+| `START_TYPE` | 기본값 `reload-target` | |
+| `POLL_INTERVAL_SEC` | 기본값 `15` | |
+
+### 5. 일반 구성
+- 구성 → 일반 구성 → 편집
+  - 제한 시간: **15분 0초**
+  - 메모리: 128MB로 충분합니다
+
+### 6. 비동기 호출 재시도 끄기 (중요)
+- 구성 → 비동기식 호출 → 편집
+  - 재시도 횟수: **0**
+  - 이벤트 최대 기간: 기본값
+
+실패했을 때 자동 재시도로 태스크가 다시 중지되거나 시작되는 것을 막기 위한 설정입니다.
+
+### 7. DMS 태스크에 태그 달기
+- DMS → 데이터베이스 마이그레이션 태스크 → 대상 태스크 → 태그 탭 → 태그 관리
+  - 키 `daily-restart`, 값 `true`
+- 대상에서 빼려면 태그를 삭제하거나 값을 `false`로 바꾸면 됩니다.
+
+### 8. 테스트 (DRY RUN)
+- 테스트 탭 → 이벤트 JSON:
+  ```json
+  { "dry_run": true }
+  ```
+- 대상 태스크 목록과 현재 상태만 Slack에 보냅니다. **태스크는 중지하거나 시작하지 않습니다.**
+- 목록이 맞는지 확인한 뒤 다음 단계로 넘어갑니다.
+
+### 9. 스케줄 트리거 추가
+- 함수 개요 → **트리거 추가** → **EventBridge (CloudWatch Events)**
+  - 새 규칙 생성
+  - 규칙 이름: `dms-daily-restart`
+  - 규칙 유형: **예약 표현식**
+  - 예약 표현식: `cron(0 18 * * ? *)`
+
+EventBridge Rule은 **UTC 기준**입니다. UTC 18:00은 한국 시간 다음 날 03:00입니다.
+
+## 운영
+
+- **실행 로그**: CloudWatch Logs `/aws/lambda/<함수이름>`
+- **수동 즉시 실행**: 테스트 탭에서 빈 이벤트 `{}`로 실행합니다. 실제로 재시작되니 주의하세요.
+- **일시 중단**: EventBridge → 규칙 → `dms-daily-restart` → 비활성화
+- **선택 사항**: 타임아웃처럼 코드가 Slack을 보내지 못하고 끝나는 경우까지 알림을 받으려면 CloudWatch 알람(Lambda `Errors` ≥ 1) → SNS → AWS Chatbot → Slack을 추가하세요.

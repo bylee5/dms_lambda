@@ -1,0 +1,16 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "DmsDailyRestart",
+      "Effect": "Allow",
+      "Action": [
+        "dms:DescribeReplicationTasks",
+        "dms:ListTagsForResource",
+        "dms:StopReplicationTask",
+        "dms:StartReplicationTask"
+      ],
+      "Resource": "*"
+    }
+  ]
+}
