@@ -132,17 +132,17 @@ def build_message(results, dry_run):
     ok = [r for r in results if r["ok"]]
     ng = [r for r in results if not r["ok"]]
     if dry_run:
-        head = f":mag: DMS 일일 재시작 *DRY RUN* - 대상 {len(results)}개"
+        head = f"DMS 일일 재시작 *DRY RUN* - 대상 {len(results)}개"
     elif ng:
-        head = f":x: DMS 일일 재시작 *실패 포함* - 성공 {len(ok)} / 실패 {len(ng)}"
+        head = f"DMS 일일 재시작 *실패 포함* - 성공 {len(ok)} / 실패 {len(ng)}"
     else:
-        head = f":white_check_mark: DMS 일일 재시작 완료 - {len(ok)}개"
+        head = f"DMS 일일 재시작 완료 - {len(ok)}개"
 
     lines = [head]
     if not results:
         lines.append(f"태그 `{TAG_KEY}={TAG_VALUE}` 가 붙은 태스크가 없습니다.")
     for r in results:
-        mark = "•" if r["ok"] else ":warning:"
+        mark = "•" if r["ok"] else "• [실패]"
         lines.append(f"{mark} `{r['id']}` - {r['detail']}")
     return "\n".join(lines)
 
@@ -158,7 +158,7 @@ def lambda_handler(event, context):
         targets = find_target_tasks()
     except Exception as e:
         logger.exception("대상 태스크 조회 실패")
-        send_slack(f":x: DMS 일일 재시작 실패 - 대상 태스크 조회 오류\n```{e}```")
+        send_slack(f"DMS 일일 재시작 실패 - 대상 태스크 조회 오류\n```{e}```")
         raise
 
     logger.info("대상 태스크 %d개: %s", len(targets), [t["ReplicationTaskIdentifier"] for t in targets])
