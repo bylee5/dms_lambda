@@ -20,6 +20,60 @@
 | `lambda_function.py` | Lambda 코드 (외부 라이브러리 없음) |
 | `iam_policy.json` | 실행 역할에 추가할 인라인 정책 |
 
+## IAM 권한
+
+권한은 세 군데에 나뉘어 있습니다.
+
+| 구분 | 누가 사용 | 설정 방법 |
+|---|---|---|
+| ① Lambda 실행 역할 | Lambda 함수 | 로그 권한은 자동, **DMS 권한은 직접 추가** |
+| ② 리소스 기반 정책 | EventBridge | 트리거 추가 시 자동 |
+| ③ 배포자 IAM 권한 | 콘솔에서 배포하는 사람 | 관리자가 아니면 필요 |
+
+### ① Lambda 실행 역할
+
+Lambda 함수가 실행될 때 쓰는 권한입니다.
+
+**로그 권한**: 함수 생성 시 "기본 역할 새로 생성"을 고르면 자동으로 붙습니다.
+
+| 권한 | 용도 |
+|---|---|
+| `logs:CreateLogGroup`, `logs:CreateLogStream`, `logs:PutLogEvents` | CloudWatch Logs 기록 |
+
+**DMS 권한**: [`iam_policy.json`](iam_policy.json)을 인라인 정책으로 직접 추가합니다 (배포 순서 3단계).
+
+| 권한 | 용도 |
+|---|---|
+| `dms:DescribeReplicationTasks` | 태스크 목록과 상태 조회 |
+| `dms:ListTagsForResource` | `daily-restart` 태그 확인 |
+| `dms:StopReplicationTask` | 태스크 중지 |
+| `dms:StartReplicationTask` | 태스크 시작 (reload-target) |
+
+Slack Webhook URL은 환경변수에 넣고 Lambda를 VPC 밖에 두기 때문에, Secrets Manager 권한이나 VPC 관련 권한은 필요 없습니다.
+
+### ② 리소스 기반 정책 (EventBridge → Lambda 호출)
+
+- Lambda 콘솔에서 **트리거 추가**로 EventBridge 규칙을 만들면 자동으로 추가됩니다.
+- 확인 위치: Lambda → 구성 → 권한 → 리소스 기반 정책 (`events.amazonaws.com`에 `lambda:InvokeFunction` 허용)
+- 스케줄 시간이 지났는데 Lambda가 실행되지 않으면 이 정책이 있는지 먼저 확인하세요.
+
+### ③ 배포자 IAM 권한
+
+콘솔에서 이 구성을 만들고 운영하는 사람에게 필요한 권한입니다. 관리자 권한이 있으면 신경 쓰지 않아도 됩니다.
+
+| 작업 | 필요한 권한 |
+|---|---|
+| Lambda 생성, 수정, 테스트 | `lambda:CreateFunction`, `lambda:UpdateFunctionCode`, `lambda:UpdateFunctionConfiguration`, `lambda:GetFunction`, `lambda:ListFunctions`, `lambda:InvokeFunction` |
+| 비동기 재시도 0 설정 | `lambda:PutFunctionEventInvokeConfig` |
+| 트리거 추가 | `lambda:AddPermission`, `events:PutRule`, `events:PutTargets`, `events:DescribeRule` |
+| 규칙 활성화, 비활성화 | `events:EnableRule`, `events:DisableRule` |
+| 실행 역할 생성, 정책 추가 | `iam:CreateRole`, `iam:CreatePolicy`, `iam:AttachRolePolicy`, `iam:PutRolePolicy`, `iam:GetRole` |
+| Lambda에 역할 연결 | `iam:PassRole` (대상: 위 실행 역할) |
+| DMS 태그 관리 | `dms:AddTagsToResource`, `dms:RemoveTagsFromResource`, `dms:ListTagsForResource` |
+| 로그 확인 | `logs:DescribeLogStreams`, `logs:GetLogEvents`, `logs:FilterLogEvents` |
+
+> `iam:PassRole`은 빠뜨리기 쉽습니다. 없으면 Lambda에 실행 역할을 연결하는 단계에서 권한 오류가 납니다.
+
 ## 콘솔 배포 순서
 
 ### 1. Lambda 함수 생성
